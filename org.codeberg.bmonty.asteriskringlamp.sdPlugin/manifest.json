@@ -1,0 +1,31 @@
+{
+  "Name": "Asterisk Ring Lamp",
+  "Author": "bmonty",
+  "Version": "1.0.0",
+  "Category": "Telephony",
+  "Icon": "icon",
+  "OS": [
+    { "Platform": "windows" },
+    { "Platform": "mac" },
+    { "Platform": "linux" }
+  ],
+  "CodePath": "src/index.js",
+  "PropertyInspectorPath": "pi/incoming-call.html",
+  "Actions": [
+    {
+      "Name": "Incoming Call Indicator",
+      "UUID": "org.codeberg.bmonty.asteriskringlamp.incomingcall",
+      "Tooltip": "Flashes when a configured extension is ringing",
+      "Icon": "actions/incoming-call",
+      "Controllers": ["Keypad"],
+      "DisableAutomaticStates": true,
+      "SupportedInMultiActions": false,
+      "States": [
+        { "Image": "actions/incoming-call-idle", "Name": "Idle" },
+        { "Image": "actions/incoming-call-ring-a", "Name": "RingA" },
+        { "Image": "actions/incoming-call-ring-b", "Name": "RingB" },
+        { "Image": "actions/incoming-call-talking", "Name": "Talking" }
+      ]
+    }
+  ]
+}

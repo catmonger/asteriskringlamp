@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Asterisk Call Indicator</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      font-size: 13px;
+      background: #1e1e2e;
+      color: #cdd6f4;
+      padding: 12px;
+    }
+
+    .section {
+      margin-bottom: 16px;
+    }
+
+    .section-title {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #a6adc8;
+      margin-bottom: 8px;
+    }
+
+    label {
+      display: block;
+      font-size: 12px;
+      color: #bac2de;
+      margin-bottom: 3px;
+    }
+
+    input[type="text"],
+    input[type="password"],
+    input[type="number"] {
+      width: 100%;
+      padding: 6px 8px;
+      background: #313244;
+      border: 1px solid #45475a;
+      border-radius: 4px;
+      color: #cdd6f4;
+      font-size: 13px;
+      outline: none;
+      margin-bottom: 8px;
+      transition: border-color 0.15s;
+    }
+
+    input:focus {
+      border-color: #89b4fa;
+    }
+
+    .row {
+      display: flex;
+      gap: 8px;
+    }
+
+    .row > div { flex: 1; }
+    .row > div.narrow { flex: 0 0 80px; }
+
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    input[type="checkbox"] {
+      width: 15px;
+      height: 15px;
+      accent-color: #89b4fa;
+      cursor: pointer;
+    }
+
+    .checkbox-row label {
+      margin: 0;
+      cursor: pointer;
+    }
+
+    button {
+      width: 100%;
+      padding: 7px 12px;
+      background: #313244;
+      border: 1px solid #45475a;
+      border-radius: 4px;
+      color: #cdd6f4;
+      font-size: 13px;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+
+    button:hover { background: #45475a; border-color: #585b70; }
+    button:active { background: #585b70; }
+
+    #test-result {
+      margin-top: 8px;
+      padding: 6px 8px;
+      border-radius: 4px;
+      font-size: 12px;
+      display: none;
+    }
+
+    #test-result.success {
+      background: #1e3a1e;
+      border: 1px solid #4caf50;
+      color: #a6e3a1;
+      display: block;
+    }
+
+    #test-result.error {
+      background: #3a1e1e;
+      border: 1px solid #f38ba8;
+      color: #f38ba8;
+      display: block;
+    }
+
+    #test-result.testing {
+      background: #1e2a3a;
+      border: 1px solid #89b4fa;
+      color: #89b4fa;
+      display: block;
+    }
+
+    .help-text {
+      font-size: 11px;
+      color: #7f849c;
+      margin-top: -4px;
+      margin-bottom: 8px;
+      line-height: 1.4;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="section">
+    <div class="section-title">AMI Connection</div>
+
+    <div class="row">
+      <div>
+        <label for="amiHost">Host</label>
+        <input type="text" id="amiHost" placeholder="10.0.0.5"/>
+      </div>
+      <div class="narrow">
+        <label for="amiPort">Port</label>
+        <input type="number" id="amiPort" value="5038" min="1" max="65535"/>
+      </div>
+    </div>
+
+    <div class="checkbox-row">
+      <input type="checkbox" id="amiUseTls"/>
+      <label for="amiUseTls">Use TLS</label>
+    </div>
+
+    <label for="amiUsername">Username</label>
+    <input type="text" id="amiUsername" placeholder="oadeck"/>
+
+    <label for="amiSecret">Secret</label>
+    <input type="password" id="amiSecret" placeholder="••••••••"/>
+
+    <button id="testBtn">Test Connection</button>
+    <div id="test-result"></div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">Watch Pattern</div>
+
+    <label for="watchPattern">Extension / Queue</label>
+    <input type="text" id="watchPattern" placeholder="1001"/>
+    <div class="help-text">
+      Extension number, PJSIP endpoint, or queue name.<br/>
+      Separate multiple with commas: 1001, 1002, support
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">Display</div>
+
+    <label for="flashIntervalMs">Flash interval (ms)</label>
+    <input type="number" id="flashIntervalMs" value="500" min="100" max="2000"/>
+  </div>
+
+  <script>
+    let ws = null;
+    let piUUID = null;
+    let actionUUID = 'org.codeberg.bmonty.asteriskringlamp.incomingcall';
+    let contextUUID = null;
+
+    // ----- OpenAction connection -----
+
+    function connectOpenActionSocket(port, propertyInspectorUUID, registerEvent, info) {
+      piUUID = propertyInspectorUUID;
+      ws = new WebSocket('ws://localhost:' + port);
+
+      ws.onopen = function () {
+        ws.send(JSON.stringify({ event: registerEvent, uuid: propertyInspectorUUID }));
+        // Request current settings
+        ws.send(JSON.stringify({ event: 'getSettings', context: propertyInspectorUUID }));
+      };
+
+      ws.onmessage = function (evt) {
+        let msg;
+        try { msg = JSON.parse(evt.data); } catch (e) { return; }
+
+        if (msg.event === 'didReceiveSettings') {
+          contextUUID = msg.context;
+          populateForm(msg.payload && msg.payload.settings ? msg.payload.settings : {});
+        }
+
+        if (msg.event === 'sendToPropertyInspector') {
+          const payload = msg.payload || {};
+          if (payload.result === 'connectionTestResult') {
+            showTestResult(payload);
+          }
+        }
+      };
+    }
+
+    // Stream Deck SDK compat alias
+    const connectElgatoStreamDeckSocket = connectOpenActionSocket;
+
+    // ----- Form population & settings -----
+
+    function populateForm(settings) {
+      setValue('amiHost', settings.amiHost || '');
+      setValue('amiPort', settings.amiPort != null ? settings.amiPort : 5038);
+      document.getElementById('amiUseTls').checked = !!settings.amiUseTls;
+      setValue('amiUsername', settings.amiUsername || '');
+      setValue('amiSecret', settings.amiSecret || '');
+      setValue('watchPattern', settings.watchPattern || '');
+      setValue('flashIntervalMs', settings.flashIntervalMs != null ? settings.flashIntervalMs : 500);
+    }
+
+    function setValue(id, value) {
+      document.getElementById(id).value = value;
+    }
+
+    function collectSettings() {
+      return {
+        amiHost: document.getElementById('amiHost').value.trim(),
+        amiPort: parseInt(document.getElementById('amiPort').value, 10) || 5038,
+        amiUseTls: document.getElementById('amiUseTls').checked,
+        amiUsername: document.getElementById('amiUsername').value.trim(),
+        amiSecret: document.getElementById('amiSecret').value,
+        watchPattern: document.getElementById('watchPattern').value.trim(),
+        flashIntervalMs: parseInt(document.getElementById('flashIntervalMs').value, 10) || 500,
+      };
+    }
+
+    function saveSettings() {
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      const ctx = contextUUID || piUUID;
+      ws.send(JSON.stringify({ event: 'setSettings', context: ctx, payload: collectSettings() }));
+    }
+
+    // Save on any input change
+    document.querySelectorAll('input').forEach(function (el) {
+      el.addEventListener('change', saveSettings);
+      el.addEventListener('input', saveSettings);
+    });
+
+    // ----- Test connection -----
+
+    document.getElementById('testBtn').addEventListener('click', function () {
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+
+      const settings = collectSettings();
+      showTestStatus('Testing…');
+
+      ws.send(JSON.stringify({
+        event: 'sendToPlugin',
+        action: actionUUID,
+        context: contextUUID || piUUID,
+        payload: {
+          action: 'testConnection',
+          credentials: {
+            host: settings.amiHost,
+            port: settings.amiPort,
+            tls: settings.amiUseTls,
+            username: settings.amiUsername,
+            secret: settings.amiSecret,
+          },
+        },
+      }));
+    });
+
+    function showTestStatus(msg) {
+      const el = document.getElementById('test-result');
+      el.className = 'testing';
+      el.textContent = msg;
+    }
+
+    function showTestResult(payload) {
+      const el = document.getElementById('test-result');
+      if (payload.success) {
+        el.className = 'success';
+        el.textContent = 'Connected successfully';
+      } else {
+        el.className = 'error';
+        el.textContent = 'Error: ' + (payload.error || 'Connection failed');
+      }
+    }
+  </script>
+</body>
+</html>
