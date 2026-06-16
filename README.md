@@ -1,6 +1,6 @@
 # Asterisk Ring Lamp
 
-An [OpenDeck](https://github.com/OpenDeck) plugin that flashes a button when a configured Asterisk extension is ringing.
+An [OpenDeck](https://github.com/nekename/OpenDeck) plugin that flashes a button when a configured Asterisk extension is ringing.
 
 ## What it does
 
